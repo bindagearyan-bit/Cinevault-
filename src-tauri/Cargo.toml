@@ -1,0 +1,31 @@
+[package]
+name = "cinevault"
+version = "0.1.0"
+description = "CineVault — Your Personal Cinema"
+authors = ["CineVault"]
+edition = "2024"
+
+[lib]
+name = "cinevault_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "9.0.0"
+walkdir = "2"
+winreg = "0.56"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+tauri-plugin-single-instance = "2.5.5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
