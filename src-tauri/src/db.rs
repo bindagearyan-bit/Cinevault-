@@ -205,6 +205,17 @@ impl Database {
             .map_err(|e| format!("Failed running SQLite v2 migration: {e}"))?;
         }
 
+        if current_version < 3 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 DELETE FROM movies WHERE is_local_watcher_item = 0;
+                 DELETE FROM playlists WHERE id IN ('scifi-vault', 'sunday-matinee', 'reference-4k');
+                 INSERT INTO schema_version (version) VALUES (3);
+                 COMMIT;",
+            )
+            .map_err(|e| format!("Failed running SQLite v3 migration: {e}"))?;
+        }
+
         Ok(())
     }
 
