@@ -718,10 +718,13 @@ async fn generate_video_thumbnail(
     let bin = resolve_ffmpeg_bin(ffmpeg_path);
     let vp = PathBuf::from(&video_path);
     let out_clone = out_file.clone();
-    let seek = seek_seconds.unwrap_or(5);
+    let seek = seek_seconds.unwrap_or(45);
 
     tauri::async_runtime::spawn_blocking(move || {
-        run_ffmpeg_thumbnail_internal(&bin, &vp, &out_clone, seek)
+        if run_ffmpeg_thumbnail_internal(&bin, &vp, &out_clone, seek).is_err() {
+            run_ffmpeg_thumbnail_internal(&bin, &vp, &out_clone, 2)?;
+        }
+        Ok::<(), String>(())
     })
     .await
     .map_err(|e| format!("Thumbnail task failed: {e}"))??;

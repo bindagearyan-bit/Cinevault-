@@ -195,6 +195,16 @@ impl Database {
             .map_err(|e| format!("Failed running SQLite v1 migration: {e}"))?;
         }
 
+        if current_version < 2 {
+            conn.execute_batch(
+                "BEGIN IMMEDIATE;
+                 DELETE FROM movies WHERE is_local_watcher_item = 0;
+                 INSERT INTO schema_version (version) VALUES (2);
+                 COMMIT;",
+            )
+            .map_err(|e| format!("Failed running SQLite v2 migration: {e}"))?;
+        }
+
         Ok(())
     }
 

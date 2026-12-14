@@ -2,8 +2,66 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { SubtitleStudioPage } from "../pages/SubtitleStudioPage";
-import { SAMPLE_MOVIES } from "../data/sampleCatalog";
+import { MovieItem } from "../types/media";
 import { formatCuesToSrt, parseSrtOrVtt } from "../services/systemBridge";
+
+const TEST_MOVIES: MovieItem[] = [
+  {
+    id: "test-1",
+    title: "Test Video One",
+    year: 2024,
+    runtimeMinutes: 12,
+    genres: ["Local Media"],
+    director: "Local",
+    rating: "LOCAL",
+    synopsis: "Test item",
+    artworkSource: "ffmpeg-local",
+    artworkAttribution: "Local",
+    videoSpec: {
+      resolution: "1080p",
+      codec: "H264",
+      audio: "AAC",
+      container: "MP4",
+      fileSize: "100 MB",
+      filePath: "C:\\Videos\\Test1.mp4",
+    },
+    subtitles: [
+      {
+        id: "t1-en",
+        language: "English",
+        code: "en",
+        format: "SRT",
+        offsetMs: 0,
+        cues: [{ id: "c1", startTime: "00:00:01,000", endTime: "00:00:02,000", text: "Hi" }],
+      },
+    ],
+    addedAt: "2026-12-10",
+    isFavourite: false,
+  },
+  {
+    id: "test-2",
+    title: "Test Video Two",
+    year: 2025,
+    runtimeMinutes: 20,
+    genres: ["Local Media"],
+    director: "Local",
+    rating: "LOCAL",
+    synopsis: "Test item 2",
+    artworkSource: "ffmpeg-local",
+    artworkAttribution: "Local",
+    videoSpec: {
+      resolution: "4K UHD",
+      codec: "HEVC",
+      audio: "AAC",
+      container: "MKV",
+      fileSize: "400 MB",
+      filePath: "C:\\Videos\\Test2.mkv",
+    },
+    subtitles: [],
+    addedAt: "2026-12-11",
+    isFavourite: false,
+  },
+];
 
 async function renderAppSettled() {
   localStorage.setItem("cinevault.permissionsOnboarded.v1", "true");
@@ -45,10 +103,10 @@ describe("CineVault Frontend Smoke & Regression Suite", () => {
     await renderAppSettled();
 
     const search = screen.getByLabelText("Search CineVault collection");
-    fireEvent.change(search, { target: { value: "Sintel" } });
+    fireEvent.change(search, { target: { value: "Dune" } });
 
-    expect(screen.getByText(/Search results for "Sintel"/i)).toBeInTheDocument();
-    expect(screen.getByText("1 match")).toBeInTheDocument();
+    expect(screen.getByText(/Search results for "Dune"/i)).toBeInTheDocument();
+    expect(screen.getByText("0 matches")).toBeInTheDocument();
 
     const clearBtn = screen.getByLabelText("Clear search");
     fireEvent.click(clearBtn);
@@ -85,8 +143,8 @@ describe("CineVault Frontend Smoke & Regression Suite", () => {
     const noop = vi.fn();
     const { rerender } = render(
       <SubtitleStudioPage
-        movies={SAMPLE_MOVIES}
-        initialMovieId="tears-of-steel"
+        movies={TEST_MOVIES}
+        initialMovieId="test-1"
         onUpdateCueText={noop}
         onAdjustOffset={noop}
         onResetOffset={noop}
@@ -98,12 +156,12 @@ describe("CineVault Frontend Smoke & Regression Suite", () => {
     const movieSelect = screen.getByLabelText(
       "Select film for subtitle editing",
     ) as HTMLSelectElement;
-    expect(movieSelect.value).toBe("tears-of-steel");
+    expect(movieSelect.value).toBe("test-1");
 
     rerender(
       <SubtitleStudioPage
-        movies={SAMPLE_MOVIES}
-        initialMovieId="charade"
+        movies={TEST_MOVIES}
+        initialMovieId="test-2"
         onUpdateCueText={noop}
         onAdjustOffset={noop}
         onResetOffset={noop}
@@ -112,7 +170,7 @@ describe("CineVault Frontend Smoke & Regression Suite", () => {
       />,
     );
 
-    expect(movieSelect.value).toBe("charade");
+    expect(movieSelect.value).toBe("test-2");
   });
 
   it("parses and exports SRT/VTT subtitles accurately", () => {

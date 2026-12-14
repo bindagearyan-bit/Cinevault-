@@ -139,10 +139,17 @@ export function App() {
   const enrichLocalItemWithFfmpeg = useCallback(
     async (item: MovieItem, ffmpegPath: string) => {
       try {
-        const [thumbPath, probe] = await Promise.all([
-          generateVideoThumbnail(ffmpegPath, item.videoSpec.filePath, item.id, 3),
-          probeMediaMetadata(ffmpegPath, item.videoSpec.filePath),
-        ]);
+        const probe = await probeMediaMetadata(ffmpegPath, item.videoSpec.filePath);
+        const seekSec =
+          probe && probe.durationMinutes > 1
+            ? Math.min(90, Math.max(15, Math.round(probe.durationMinutes * 60 * 0.15)))
+            : 3;
+        const thumbPath = await generateVideoThumbnail(
+          ffmpegPath,
+          item.videoSpec.filePath,
+          item.id,
+          seekSec,
+        );
         if (!thumbPath && !probe) return;
         setMovies((prev) =>
           prev.map((m) => {
@@ -178,16 +185,11 @@ export function App() {
     const bootstrap = async () => {
       const snapshot = await dbLoadSnapshot();
       if (!cancelled && snapshot) {
-        if (snapshot.movies.length === 0) {
-          await dbUpsertMoviesBatch(SAMPLE_MOVIES);
-          for (const pl of INITIAL_PLAYLISTS) {
-            await dbUpsertPlaylist(pl);
-          }
-        } else {
+        if (snapshot.movies.length > 0) {
           setMovies(snapshot.movies);
-          if (snapshot.playlists.length > 0) {
-            setPlaylists(snapshot.playlists);
-          }
+        }
+        if (snapshot.playlists.length > 0) {
+          setPlaylists(snapshot.playlists);
         }
       }
 
@@ -282,7 +284,7 @@ export function App() {
           return merged;
         });
 
-        for (const payload of scanned.slice(0, 6)) {
+        for (const payload of scanned) {
           const item = videoPayloadToMovieItem(payload);
           void enrichLocalItemWithFfmpeg(item, settings.ffmpegPath);
         }

@@ -1,13 +1,27 @@
 #!/usr/bin/env python3
 """
 CineVault Faster-Whisper Subtitle Worker.
-Transcribes audio/video dialogue accurately without paraphrasing or summarizing.
-Streams JSON-lines progress and final cue results to stdout.
+Downloads CTranslate2 Whisper model files via curl.exe if not cached locally,
+then transcribes spoken dialogue offline using CUDA (if available) or CPU.
 """
 
 import argparse
 import json
+import os
+import subprocess
 import sys
+from pathlib import Path
+
+
+MODEL_REPOS = {
+    "tiny": "Systran/faster-whisper-tiny",
+    "tiny.en": "Systran/faster-whisper-tiny.en",
+    "base": "Systran/faster-whisper-base",
+    "base.en": "Systran/faster-whisper-base.en",
+    "small": "Systran/faster-whisper-small",
+}
+
+MODEL_FILES = ["config.json", "model.bin", "tokenizer.json", "vocabulary.txt"]
 
 
 def format_srt_time(seconds: float) -> str:
@@ -19,6 +33,52 @@ def format_srt_time(seconds: float) -> str:
     secs = ms_total // 1000
     ms = ms_total % 1000
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{ms:03d}"
+
+
+def ensure_local_model(model_name: str) -> Path:
+    repo = MODEL_REPOS.get(model_name, f"Systran/faster-whisper-{model_name}")
+    local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    model_dir = Path(local_app) / "CineVault" / "whisper-models" / model_name
+    model_dir.mkdir(parents=True, exist_ok=True)
+
+    missing = [f for f in MODEL_FILES if not (model_dir / f).exists() or (model_dir / f).stat().st_size == 0]
+    if not missing:
+        return model_dir
+
+    print(json.dumps({"type": "progress", "percent": 5}), flush=True)
+    hosts = ["https://huggingface.co", "https://hf-mirror.com"]
+
+    for fname in missing:
+        dest = model_dir / fname
+        downloaded = False
+        last_err = ""
+        for host in hosts:
+            url = f"{host}/{repo}/resolve/main/{fname}"
+            res = subprocess.run(
+                [
+                    "curl.exe",
+                    "--http1.1",
+                    "-fSL",
+                    "--retry",
+                    "5",
+                    "--retry-all-errors",
+                    "--connect-timeout",
+                    "20",
+                    "-o",
+                    str(dest),
+                    url,
+                ],
+                capture_output=True,
+                text=True,
+            )
+            if res.returncode == 0 and dest.exists() and dest.stat().st_size > 0:
+                downloaded = True
+                break
+            last_err = res.stderr.strip()
+        if not downloaded:
+            raise RuntimeError(f"Failed downloading {fname} for model '{model_name}': {last_err}")
+
+    return model_dir
 
 
 def main() -> int:
@@ -68,15 +128,69 @@ def main() -> int:
     )
 
     try:
-        model = WhisperModel(args.model, device=device, compute_type=compute_type)
+        import numpy as np
+        model_path = ensure_local_model(args.model)
         lang = None if args.language == "auto" else args.language
 
-        segments, info = model.transcribe(
-            args.input,
-            language=lang,
-            vad_filter=True,
-            beam_size=5,
+        # Decode audio cleanly with FFmpeg to 16kHz mono float32 PCM (avoids PyAV metadata_errors bug)
+        ff = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                args.input,
+                "-vn",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-f",
+                "f32le",
+                "pipe:1",
+            ],
+            capture_output=True,
         )
+        if ff.returncode != 0 or not ff.stdout:
+            raise RuntimeError(
+                f"FFmpeg audio extraction failed: {ff.stderr.decode('utf-8', errors='replace').strip()}"
+            )
+        audio_np = np.frombuffer(ff.stdout, dtype=np.float32)
+
+        def run_transcribe(dev: str, ctype: str):
+            mdl = WhisperModel(
+                str(model_path),
+                device=dev,
+                compute_type=ctype,
+                local_files_only=True,
+            )
+            segs, inf = mdl.transcribe(
+                audio_np,
+                language=lang,
+                vad_filter=True,
+                beam_size=5,
+            )
+            return list(segs), inf
+
+        try:
+            segments, info = run_transcribe(device, compute_type)
+        except Exception as cuda_exc:
+            if device == "cuda":
+                print(
+                    json.dumps(
+                        {
+                            "type": "status",
+                            "device": "cpu",
+                            "computeType": "int8",
+                            "model": args.model,
+                            "fallbackReason": str(cuda_exc),
+                        }
+                    ),
+                    flush=True,
+                )
+                segments, info = run_transcribe("cpu", "int8")
+            else:
+                raise
 
         cues = []
         duration = max(1.0, float(getattr(info, "duration", 1.0) or 1.0))
@@ -108,10 +222,7 @@ def main() -> int:
             json.dumps(
                 {
                     "type": "error",
-                    "message": (
-                        f"Faster-Whisper transcription failed: {exc}. "
-                        "If downloading a model for the first time, check network/HuggingFace access."
-                    ),
+                    "message": f"Faster-Whisper transcription failed: {exc}",
                 }
             ),
             flush=True,
