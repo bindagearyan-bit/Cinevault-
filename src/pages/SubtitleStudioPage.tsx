@@ -155,7 +155,7 @@ export const SubtitleStudioPage: React.FC<SubtitleStudioPageProps> = ({
       const result = await generateSubtitlesWhisper(
         selectedMovie.videoSpec.filePath,
         "auto",
-        "base",
+        "tiny",
       );
       const track: SubtitleTrack = {
         id: `${selectedMovie.id}-fw-${Date.now()}`,

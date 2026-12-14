@@ -1133,13 +1133,30 @@ async fn install_runtime_component(component: String) -> Result<String, String> 
 }
 
 #[tauri::command]
-fn launch_external_mpv(video_path: String) -> Result<(), String> {
+fn launch_external_mpv(
+    app: AppHandle,
+    video_path: String,
+    subtitle_srt: Option<String>,
+) -> Result<(), String> {
     if !Path::new(&video_path).is_file() {
         return Err(format!("Video file not found: {video_path}"));
     }
     let mpv_bin = resolve_mpv_bin();
     let mut cmd = Command::new(&mpv_bin);
     cmd.arg(&video_path);
+
+    if let Some(srt_content) = subtitle_srt {
+        if !srt_content.trim().is_empty() {
+            if let Ok(cache_dir) = app.path().app_cache_dir() {
+                let _ = std::fs::create_dir_all(&cache_dir);
+                let sub_file = cache_dir.join("active_subtitle.srt");
+                if std::fs::write(&sub_file, srt_content).is_ok() {
+                    cmd.arg(format!("--sub-file={}", sub_file.to_string_lossy()));
+                }
+            }
+        }
+    }
+
     cmd.spawn().map_err(|_| {
         "MPV binary was not found. Install mpv (winget install shinchiro.mpv) for external MKV/HEVC playback."
             .to_string()

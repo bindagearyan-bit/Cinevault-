@@ -54,6 +54,7 @@ export const SystemPermissionsModal: React.FC<SystemPermissionsModalProps> = ({
   onOpenWindowsSettings,
   onClose,
 }) => {
+  const [micVerifiedMsg, setMicVerifiedMsg] = React.useState<string | null>(null);
   if (!open) return null;
 
   const isAnyDefault =
@@ -181,11 +182,23 @@ export const SystemPermissionsModal: React.FC<SystemPermissionsModalProps> = ({
                 </div>
               )}
               {micError && <p className="cv-perm-warn">{micError}</p>}
+              {micVerifiedMsg && !micError && (
+                <p className="cv-perm-meta" style={{ color: "#A78BFA" }}>
+                  {micVerifiedMsg}
+                </p>
+              )}
               <div className="cv-perm-actions">
                 <button
                   type="button"
                   className="cv-btn-primary cv-btn-sm"
-                  onClick={onRequestMicrophone}
+                  onClick={() => {
+                    setMicVerifiedMsg(
+                      micDeviceLabel
+                        ? `Verified active: ${micDeviceLabel}`
+                        : "Testing microphone access...",
+                    );
+                    onRequestMicrophone();
+                  }}
                 >
                   <Mic size={14} strokeWidth={2} />
                   <span>

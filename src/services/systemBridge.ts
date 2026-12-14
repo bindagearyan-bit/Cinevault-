@@ -210,12 +210,7 @@ export async function saveScreenshotPng(
   return invoke<string>("save_screenshot_png", { fileName, dataUrl });
 }
 
-export async function launchExternalMpv(videoPath: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error("MPV launch requires desktop Tauri runtime.");
-  }
-  await invoke<void>("launch_external_mpv", { videoPath });
-}
+// Removed duplicate launchExternalMpv definition
 
 export async function installRuntimeComponent(
   component: "faster-whisper" | "mpv",
@@ -243,7 +238,7 @@ export async function checkWhisperEnvironment(): Promise<WhisperEnvStatus> {
 export async function generateSubtitlesWhisper(
   videoPath: string,
   language = "auto",
-  modelSize = "base",
+  modelSize = "tiny",
 ): Promise<WhisperResultPayload> {
   if (!isTauriRuntime()) {
     throw new Error("Faster-Whisper requires desktop Tauri runtime.");
@@ -252,6 +247,19 @@ export async function generateSubtitlesWhisper(
     videoPath,
     language,
     modelSize,
+  });
+}
+
+export async function launchExternalMpv(
+  videoPath: string,
+  subtitleSrt?: string | null,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error("MPV launch requires desktop Tauri runtime.");
+  }
+  await invoke<void>("launch_external_mpv", {
+    videoPath,
+    subtitleSrt: subtitleSrt ?? null,
   });
 }
 

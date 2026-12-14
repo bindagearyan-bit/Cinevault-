@@ -21,11 +21,19 @@ import { CineVaultSymbol } from "../brand/CineVaultLogo";
 import { ArtworkImage } from "../common/ArtworkImage";
 import { formatDuration } from "../common/MovieCard";
 import {
+  formatCuesToSrt,
   isTauriRuntime,
   launchExternalMpv,
   saveScreenshotPng,
   toAssetUrl,
 } from "../../services/systemBridge";
+
+function parseSrtTimeToSeconds(ts: string): number {
+  const clean = ts.replace(",", ".").trim();
+  const parts = clean.split(":");
+  if (parts.length !== 3) return 0;
+  return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2]);
+}
 
 interface PlayerPreviewModalProps {
   movie: MovieItem | null;
@@ -175,6 +183,17 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
       ? movie.subtitles[selectedTrackIdx] ?? movie.subtitles[0]
       : null;
 
+  const activeCueText = (() => {
+    if (!activeTrack || activeTrack.cues.length === 0) return null;
+    const offsetSec = (activeTrack.offsetMs ?? 0) / 1000;
+    const matched = activeTrack.cues.find((c) => {
+      const start = parseSrtTimeToSeconds(c.startTime) + offsetSec;
+      const end = parseSrtTimeToSeconds(c.endTime) + offsetSec;
+      return currentTimeSec >= start && currentTimeSec <= end;
+    });
+    return matched?.text ?? (currentTimeSec === 0 ? activeTrack.cues[0].text : null);
+  })();
+
   const handleTogglePlay = () => {
     const video = videoRef.current;
     if (video && mediaSrc && hasLocalVideoFile) {
@@ -221,8 +240,13 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
 
   const handleOpenExternalMpv = async () => {
     try {
-      await launchExternalMpv(movie.videoSpec.filePath);
-      setStatusNotice("Launched in external MPV player.");
+      const srt = activeTrack ? formatCuesToSrt(activeTrack.cues) : null;
+      await launchExternalMpv(movie.videoSpec.filePath, srt);
+      setStatusNotice(
+        srt
+          ? "Launched in external MPV player with generated subtitles."
+          : "Launched in external MPV player.",
+      );
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : String(err));
     }
@@ -332,10 +356,8 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
             </>
           )}
 
-          {activeTrack && activeTrack.cues[0] && (
-            <div className="cv-player-subtitle-preview">
-              {activeTrack.cues[0].text}
-            </div>
+          {activeCueText && (
+            <div className="cv-player-subtitle-preview">{activeCueText}</div>
           )}
 
           {(mediaError || statusNotice) && (

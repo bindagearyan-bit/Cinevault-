@@ -162,13 +162,14 @@ def main() -> int:
                 str(model_path),
                 device=dev,
                 compute_type=ctype,
+                cpu_threads=os.cpu_count() or 4,
                 local_files_only=True,
             )
             segs, inf = mdl.transcribe(
                 audio_np,
                 language=lang,
                 vad_filter=True,
-                beam_size=5,
+                beam_size=1,
             )
             return list(segs), inf
 
