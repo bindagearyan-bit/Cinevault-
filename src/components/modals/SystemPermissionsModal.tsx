@@ -55,6 +55,20 @@ export const SystemPermissionsModal: React.FC<SystemPermissionsModalProps> = ({
   onClose,
 }) => {
   const [micVerifiedMsg, setMicVerifiedMsg] = React.useState<string | null>(null);
+  const [micTesting, setMicTesting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!micTesting) return;
+    if (micError) {
+      setMicVerifiedMsg(null);
+      setMicTesting(false);
+    } else if (micState === "granted") {
+      setMicVerifiedMsg(
+        `Verified active: ${micDeviceLabel || "Default Windows Microphone"}`,
+      );
+      setMicTesting(false);
+    }
+  }, [micTesting, micState, micDeviceLabel, micError]);
   if (!open) return null;
 
   const isAnyDefault =
@@ -192,11 +206,8 @@ export const SystemPermissionsModal: React.FC<SystemPermissionsModalProps> = ({
                   type="button"
                   className="cv-btn-primary cv-btn-sm"
                   onClick={() => {
-                    setMicVerifiedMsg(
-                      micDeviceLabel
-                        ? `Verified active: ${micDeviceLabel}`
-                        : "Testing microphone access...",
-                    );
+                    setMicTesting(true);
+                    setMicVerifiedMsg("Testing microphone access...");
                     onRequestMicrophone();
                   }}
                 >

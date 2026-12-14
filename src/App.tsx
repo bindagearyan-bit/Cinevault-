@@ -473,7 +473,7 @@ export function App() {
     const nextPct =
       typeof movie.progressPercent === "number" && movie.progressPercent > 0
         ? movie.progressPercent
-        : 8;
+        : 0;
     const timestamp = new Date().toLocaleString();
     void dbUpdateWatchProgress(movie.id, nextPct, movie.watchedMinutes ?? 0, timestamp);
     setMovies((prev) =>

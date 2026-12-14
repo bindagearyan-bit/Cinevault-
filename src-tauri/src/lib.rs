@@ -1446,6 +1446,9 @@ pub fn run() {
                 .map_err(|e| format!("Failed resolving app data dir: {e}"))?;
             let db = Database::open(&data_dir.join("cinevault.db"))?;
             app.manage(db);
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.maximize();
+            }
             Ok(())
         })
         .manage(AppRuntimeState {

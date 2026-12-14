@@ -55,6 +55,7 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   onOpenSubtitles,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const lastSavedBucketRef = useRef<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(82);
@@ -83,6 +84,7 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
     setSelectedTrackIdx(0);
     setCurrentTimeSec(0);
     setDurationSec((movie?.runtimeMinutes ?? 0) * 60);
+    lastSavedBucketRef.current = -1;
   }, [movie?.id, hasLocalVideoFile, mediaSrc, movie?.runtimeMinutes, movie?.subtitles.length]);
 
   // Mini player always-on-top window control
@@ -173,10 +175,10 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   if (!movie) return null;
 
   const totalSec = Math.max(1, durationSec || movie.runtimeMinutes * 60 || 60);
-  const progressPercent = Math.min(
-    100,
-    Math.round((currentTimeSec / totalSec) * 100) || (movie.progressPercent ?? 0),
-  );
+  const progressPercent =
+    durationSec > 0
+      ? Math.min(100, Math.round((currentTimeSec / totalSec) * 100))
+      : (movie.progressPercent ?? 0);
 
   const activeTrack =
     subtitlesEnabled && movie.subtitles.length > 0
@@ -191,7 +193,7 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
       const end = parseSrtTimeToSeconds(c.endTime) + offsetSec;
       return currentTimeSec >= start && currentTimeSec <= end;
     });
-    return matched?.text ?? (currentTimeSec === 0 ? activeTrack.cues[0].text : null);
+    return matched?.text ?? null;
   })();
 
   const handleTogglePlay = () => {
@@ -331,7 +333,9 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
               onTimeUpdate={(e) => {
                 const v = e.currentTarget;
                 setCurrentTimeSec(v.currentTime);
-                if (v.duration > 0 && Math.floor(v.currentTime) % 5 === 0) {
+                const bucket = Math.floor(v.currentTime / 5);
+                if (v.duration > 0 && v.currentTime >= 2 && bucket !== lastSavedBucketRef.current) {
+                  lastSavedBucketRef.current = bucket;
                   const pct = Math.round((v.currentTime / v.duration) * 100);
                   onProgressSave(movie.id, pct, Math.round(v.currentTime / 60));
                 }

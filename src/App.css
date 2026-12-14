@@ -1968,9 +1968,14 @@ button {
 }
 
 .cv-player-subtitle-preview {
-  position: relative;
-  z-index: 2;
-  margin-bottom: 52px;
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: 86%;
+  text-align: center;
+  pointer-events: none;
   padding: 7px 14px;
   border-radius: 8px;
   background: rgba(9, 9, 13, 0.85);
