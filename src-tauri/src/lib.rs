@@ -1075,6 +1075,58 @@ fn save_screenshot_png(
 }
 
 #[tauri::command]
+async fn install_runtime_component(component: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || match component.as_str() {
+        "faster-whisper" => {
+            let mut cmd = Command::new("python");
+            cmd.args(["-m", "pip", "install", "--quiet", "faster-whisper"]);
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            let out = cmd
+                .output()
+                .map_err(|e| format!("Failed launching pip: {e}"))?;
+            if out.status.success() {
+                Ok("Faster-Whisper installed successfully.".to_string())
+            } else {
+                Err(format!(
+                    "pip install failed: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                ))
+            }
+        }
+        "mpv" => {
+            let mut cmd = Command::new("winget");
+            cmd.args([
+                "install",
+                "--id",
+                "shinchiro.mpv",
+                "-e",
+                "--accept-package-agreements",
+                "--accept-source-agreements",
+                "--silent",
+            ]);
+            let out = cmd
+                .output()
+                .map_err(|e| format!("Failed launching winget: {e}"))?;
+            if out.status.success() {
+                Ok("MPV Player installed successfully.".to_string())
+            } else {
+                Err(format!(
+                    "winget install failed: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                ))
+            }
+        }
+        _ => Err("Unsupported runtime component.".to_string()),
+    })
+    .await
+    .map_err(|e| format!("Install task failed: {e}"))?
+}
+
+#[tauri::command]
 fn launch_external_mpv(video_path: String) -> Result<(), String> {
     if !Path::new(&video_path).is_file() {
         return Err(format!("Video file not found: {video_path}"));
@@ -1399,6 +1451,7 @@ pub fn run() {
             generate_subtitles_whisper,
             cancel_subtitle_generation,
             save_screenshot_png,
+            install_runtime_component,
             launch_external_mpv,
             detect_audio_enhancement,
             check_default_video_app,

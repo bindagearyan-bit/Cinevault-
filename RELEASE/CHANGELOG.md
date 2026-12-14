@@ -10,4 +10,6 @@
 - FFmpeg thumbnail extraction & `ffprobe` metadata probing.
 - In-app `<video>` playback with speed, aspect fit, screenshot capture, Mini Player (`alwaysOnTop`), keyboard shortcuts, and external `mpv` fallback.
 - Subtitle Studio with `.srt`/`.vtt` import/export, timing offset sync, and `Faster-Whisper` Python worker (`python/transcribe_worker.py`).
+- Live TMDB API v3/v4 metadata & artwork enrichment (`Enrich via TMDB` in Movie Details) with strict CSP `https://image.tmdb.org` allowlisting.
+- Settings **Runtime Engines & Acceleration** health panel with 1-click `MPV` and `Faster-Whisper` setup.
 - Automated Vitest (`5` tests) and Rust `cargo test` (`6` tests) suites.

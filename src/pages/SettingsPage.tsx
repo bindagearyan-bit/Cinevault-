@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AudioLines,
   CheckCircle2,
   Cpu,
+  Download,
   ExternalLink,
   Film,
   FolderOpen,
@@ -11,6 +12,7 @@ import {
   Mic,
   Monitor,
   Palette,
+  RefreshCw,
   ShieldCheck,
   Trash2,
 } from "lucide-react";
@@ -20,9 +22,14 @@ import {
   DefaultAppStatus,
   PermissionState,
   VideosFolderStatus,
+  WhisperEnvStatus,
 } from "../types/media";
 import { CineVaultLogo, CineVaultSymbol } from "../components/brand/CineVaultLogo";
 import { TMDB_ATTRIBUTION_TEXT, isTmdbConfigured } from "../services/tmdb";
+import {
+  checkWhisperEnvironment,
+  installRuntimeComponent,
+} from "../services/systemBridge";
 
 interface SettingsPageProps {
   settings: AppSettings;
@@ -58,7 +65,33 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onOpenWindowsSettings,
 }) => {
   const [newFolder, setNewFolder] = useState("");
+  const [runtimeEnv, setRuntimeEnv] = useState<WhisperEnvStatus | null>(null);
+  const [installingComponent, setInstallingComponent] = useState<string | null>(null);
+  const [runtimeMessage, setRuntimeMessage] = useState<string | null>(null);
   const tmdbReady = isTmdbConfigured({ apiKey: settings.tmdbApiKey });
+
+  const refreshRuntimeEnv = async () => {
+    const status = await checkWhisperEnvironment();
+    setRuntimeEnv(status);
+  };
+
+  useEffect(() => {
+    void refreshRuntimeEnv();
+  }, []);
+
+  const handleInstallRuntime = async (component: "faster-whisper" | "mpv") => {
+    setInstallingComponent(component);
+    setRuntimeMessage(null);
+    try {
+      const msg = await installRuntimeComponent(component);
+      setRuntimeMessage(msg);
+      await refreshRuntimeEnv();
+    } catch (err) {
+      setRuntimeMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInstallingComponent(null);
+    }
+  };
 
   const handleAddFolder = (e: React.FormEvent) => {
     e.preventDefault();
@@ -467,6 +500,80 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <Cpu size={14} strokeWidth={1.8} />
             <span>CineVault Desktop v0.1.0 · Tauri 2 + React + TypeScript</span>
           </div>
+        </section>
+
+        {/* Runtime Health & Optional Components */}
+        <section className="cv-settings-card">
+          <div className="cv-settings-card-head">
+            <Cpu size={17} strokeWidth={1.8} />
+            <h2>Runtime Engines & Acceleration</h2>
+          </div>
+
+          <div className="cv-setting-row">
+            <div>
+              <h3>MPV Player (MKV / HEVC / 5.1)</h3>
+              <p>
+                {runtimeEnv?.mpvAvailable
+                  ? "Detected and ready for external high-bitrate playback"
+                  : "Not detected on host — install via Winget"}
+              </p>
+            </div>
+            <div className="cv-setting-actions">
+              {!runtimeEnv?.mpvAvailable && (
+                <button
+                  type="button"
+                  className="cv-btn-primary cv-btn-sm"
+                  disabled={installingComponent !== null}
+                  onClick={() => void handleInstallRuntime("mpv")}
+                >
+                  <Download size={13} strokeWidth={1.8} />
+                  <span>{installingComponent === "mpv" ? "Installing..." : "Install"}</span>
+                </button>
+              )}
+              <span className={`cv-chip ${runtimeEnv?.mpvAvailable ? "is-accent" : ""}`}>
+                {runtimeEnv?.mpvAvailable ? "Ready" : "Missing"}
+              </span>
+            </div>
+          </div>
+
+          <div className="cv-setting-row">
+            <div>
+              <h3>Faster-Whisper AI Subtitles</h3>
+              <p>
+                {runtimeEnv?.fasterWhisperInstalled
+                  ? runtimeEnv.cudaAvailable
+                    ? "Installed · CUDA GPU Acceleration Active"
+                    : "Installed · CPU int8 Mode"
+                  : runtimeEnv?.message ?? "Checking Python environment..."}
+              </p>
+            </div>
+            <div className="cv-setting-actions">
+              {!runtimeEnv?.fasterWhisperInstalled && (
+                <button
+                  type="button"
+                  className="cv-btn-primary cv-btn-sm"
+                  disabled={installingComponent !== null}
+                  onClick={() => void handleInstallRuntime("faster-whisper")}
+                >
+                  <Download size={13} strokeWidth={1.8} />
+                  <span>
+                    {installingComponent === "faster-whisper" ? "Installing..." : "Install"}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="cv-icon-btn"
+                onClick={() => void refreshRuntimeEnv()}
+                title="Refresh Runtime Status"
+                aria-label="Refresh Runtime Status"
+              >
+                <RefreshCw size={14} strokeWidth={1.8} />
+              </button>
+            </div>
+          </div>
+
+          {runtimeMessage && <div className="cv-inline-banner">{runtimeMessage}</div>}
         </section>
       </div>
     </div>

@@ -1,8 +1,8 @@
 # CineVault v0.1.0 — Final Release Report
 
 ## 1. Release Artifact
-- **Distributable:** `RELEASE/CineVault_0.1.0_x64-setup.exe` (`8.18 MiB` / `8,577,834` bytes)
-- **Checksum:** `RELEASE/CineVault_0.1.0_x64-setup.exe.sha256` (`B4ADE054D82E0522694BEBDC4CF370DD1AF16EADF908D1C29D4199C6B913F068`)
+- **Distributable:** `RELEASE/CineVault_0.1.0_x64-setup.exe` (`8.19 MiB` / `8,584,226` bytes)
+- **Checksum:** `RELEASE/CineVault_0.1.0_x64-setup.exe.sha256` (`425EB77F243BE2336C8120BC22608EDDF6FA549B65A3E0D3AB1A66C38F80A60E`)
 
 ## 2. Verification Summary
 - **Rust Backend (`cargo test`):** `6 passed, 0 failed` (`0.39s`)

@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   FileVideo,
+  Globe,
   HardDrive,
   Heart,
   ListPlus,
@@ -13,10 +14,14 @@ import {
 import { MovieItem, Playlist } from "../../types/media";
 import { ArtworkImage } from "../common/ArtworkImage";
 import { formatDuration } from "../common/MovieCard";
+import { enrichMovieFromTmdb, isTmdbConfigured } from "../../services/tmdb";
 
 interface MovieDetailModalProps {
   movie: MovieItem | null;
   playlists: Playlist[];
+  tmdbApiKey: string;
+  tmdbLanguage: string;
+  onUpdateMovie: (updated: MovieItem) => void;
   onClose: () => void;
   onPlay: (movie: MovieItem) => void;
   onToggleFavourite: (movieId: string) => void;
@@ -27,6 +32,9 @@ interface MovieDetailModalProps {
 export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
   movie,
   playlists,
+  tmdbApiKey,
+  tmdbLanguage,
+  onUpdateMovie,
   onClose,
   onPlay,
   onToggleFavourite,
@@ -37,6 +45,8 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
     playlists[0]?.id ?? "",
   );
   const [addedFeedback, setAddedFeedback] = useState(false);
+  const [tmdbBusy, setTmdbBusy] = useState(false);
+  const [tmdbStatus, setTmdbStatus] = useState<string | null>(null);
 
   if (!movie) return null;
 
@@ -45,6 +55,42 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
     onAddToPlaylist(selectedPlaylistId, movie.id);
     setAddedFeedback(true);
     window.setTimeout(() => setAddedFeedback(false), 1400);
+  };
+
+  const handleTmdbEnrich = async () => {
+    if (!isTmdbConfigured({ apiKey: tmdbApiKey })) {
+      setTmdbStatus("Add your TMDB API key in Settings first.");
+      return;
+    }
+    setTmdbBusy(true);
+    setTmdbStatus(null);
+    try {
+      const enriched = await enrichMovieFromTmdb(movie.title, movie.year, {
+        apiKey: tmdbApiKey,
+        language: tmdbLanguage,
+        includeAdult: false,
+      });
+      onUpdateMovie({
+        ...movie,
+        title: enriched.title,
+        year: enriched.year || movie.year,
+        runtimeMinutes: enriched.runtimeMinutes || movie.runtimeMinutes,
+        synopsis: enriched.synopsis || movie.synopsis,
+        director: enriched.director || movie.director,
+        genres: enriched.genres.length > 0 ? enriched.genres : movie.genres,
+        posterUrl: enriched.posterUrl ?? movie.posterUrl,
+        backdropUrl: enriched.backdropUrl ?? movie.backdropUrl,
+        artworkSource: "tmdb",
+        artworkAttribution: "Metadata & artwork via TMDB API",
+        ffmpegThumbnailPending: false,
+        tmdbId: enriched.tmdbId,
+      });
+      setTmdbStatus("Updated metadata & artwork from TMDB.");
+    } catch (err) {
+      setTmdbStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTmdbBusy(false);
+    }
   };
 
   return (
@@ -126,7 +172,19 @@ export const MovieDetailModal: React.FC<MovieDetailModalProps> = ({
               <Captions size={16} strokeWidth={1.8} />
               <span>Subtitle Studio</span>
             </button>
+
+            <button
+              type="button"
+              className="cv-btn-secondary"
+              disabled={tmdbBusy}
+              onClick={() => void handleTmdbEnrich()}
+            >
+              <Globe size={16} strokeWidth={1.8} />
+              <span>{tmdbBusy ? "Fetching TMDB..." : "Enrich via TMDB"}</span>
+            </button>
           </div>
+
+          {tmdbStatus && <div className="cv-inline-banner">{tmdbStatus}</div>}
 
           <p className="cv-detail-synopsis">{movie.synopsis}</p>
 

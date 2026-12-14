@@ -217,6 +217,15 @@ export async function launchExternalMpv(videoPath: string): Promise<void> {
   await invoke<void>("launch_external_mpv", { videoPath });
 }
 
+export async function installRuntimeComponent(
+  component: "faster-whisper" | "mpv",
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Runtime installation requires desktop Tauri runtime.");
+  }
+  return invoke<string>("install_runtime_component", { component });
+}
+
 // Faster-Whisper Subtitle Generation & SRT/VTT Helpers
 export async function checkWhisperEnvironment(): Promise<WhisperEnvStatus> {
   if (!isTauriRuntime()) {

@@ -827,6 +827,12 @@ export function App() {
       <MovieDetailModal
         movie={detailMovie}
         playlists={playlists}
+        tmdbApiKey={settings.tmdbApiKey}
+        tmdbLanguage={settings.tmdbLanguage}
+        onUpdateMovie={(updated) => {
+          void dbUpsertMovie(updated);
+          setMovies((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        }}
         onClose={() => setDetailMovieId(null)}
         onPlay={handlePlayMovie}
         onToggleFavourite={handleToggleFavourite}
