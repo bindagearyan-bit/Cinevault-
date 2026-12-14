@@ -301,8 +301,11 @@ pub fn validate_directory_path(path: &Path) -> Result<PathBuf, String> {
 
     #[cfg(target_os = "windows")]
     {
-        let normalized = canonical
-            .to_string_lossy()
+        let raw_canonical = canonical.to_string_lossy();
+        if raw_canonical.starts_with(r"\\?\UNC\") || path.to_string_lossy().starts_with(r"\\") {
+            return Err("Network UNC paths are blocked for automatic folder scanning.".to_string());
+        }
+        let normalized = raw_canonical
             .trim_start_matches(r"\\?\")
             .to_ascii_lowercase();
         let blocked_prefixes = [
@@ -1480,6 +1483,13 @@ mod tests {
         assert!(sanitize_screenshot_filename(r"sub\evil.png").is_err());
         assert!(sanitize_screenshot_filename("").is_err());
         assert_eq!(sanitize_screenshot_filename("frame_01").unwrap(), "frame_01.png");
+    }
+
+    #[test]
+    fn rejects_invalid_base64_screenshot_payloads() {
+        assert!(decode_base64_png("data:image/png;base64,!!!invalid!!!").is_err());
+        let valid = decode_base64_png("data:image/png;base64,SGVsbG8=").unwrap();
+        assert_eq!(valid, b"Hello");
     }
 
     #[test]
