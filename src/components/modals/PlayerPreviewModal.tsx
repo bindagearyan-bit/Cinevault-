@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { MovieItem } from "../../types/media";
+import { MovieItem, AudioTrackInfo } from "../../types/media";
 import { CineVaultSymbol } from "../brand/CineVaultLogo";
 import { ArtworkImage } from "../common/ArtworkImage";
 import { formatDuration } from "../common/MovieCard";
@@ -24,6 +24,7 @@ import {
   formatCuesToSrt,
   isTauriRuntime,
   launchExternalMpv,
+  probeMediaMetadata,
   saveScreenshotPng,
   toAssetUrl,
 } from "../../services/systemBridge";
@@ -67,6 +68,8 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [selectedTrackIdx, setSelectedTrackIdx] = useState(0);
+  const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>([]);
+  const [selectedAudioTrackId, setSelectedAudioTrackId] = useState<number>(1);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(
     (movie?.subtitles.length ?? 0) > 0,
   );
@@ -85,6 +88,18 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
     setCurrentTimeSec(0);
     setDurationSec((movie?.runtimeMinutes ?? 0) * 60);
     lastSavedBucketRef.current = -1;
+    setAudioTracks([]);
+    setSelectedAudioTrackId(1);
+    if (movie && hasLocalVideoFile) {
+      void probeMediaMetadata("", movie.videoSpec.filePath)
+        .then((res) => {
+          if (res?.audioTracks && res.audioTracks.length > 0) {
+            setAudioTracks(res.audioTracks);
+            setSelectedAudioTrackId(res.audioTracks[0].id);
+          }
+        })
+        .catch(() => {});
+    }
   }, [movie?.id, hasLocalVideoFile, mediaSrc, movie?.runtimeMinutes, movie?.subtitles.length]);
 
   // Mini player always-on-top window control
@@ -243,7 +258,12 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   const handleOpenExternalMpv = async () => {
     try {
       const srt = activeTrack ? formatCuesToSrt(activeTrack.cues) : null;
-      await launchExternalMpv(movie.videoSpec.filePath, srt);
+      await launchExternalMpv(movie.videoSpec.filePath, srt, selectedAudioTrackId);
+      onProgressSave(
+        movie.id,
+        Math.max(progressPercent, 1),
+        Math.round(currentTimeSec / 60),
+      );
       setStatusNotice(
         srt
           ? "Launched in external MPV player with generated subtitles."
@@ -251,6 +271,24 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
       );
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleAudioTrackChange = (trackId: number) => {
+    setSelectedAudioTrackId(trackId);
+    const v = videoRef.current as (HTMLVideoElement & {
+      audioTracks?: { length: number; [i: number]: { enabled: boolean; language?: string; label?: string } };
+    }) | null;
+    if (v?.audioTracks && v.audioTracks.length > 0) {
+      const idx = trackId - 1;
+      for (let i = 0; i < v.audioTracks.length; i += 1) {
+        v.audioTracks[i].enabled = i === idx;
+      }
+    }
+    const chosen = audioTracks.find((t) => t.id === trackId);
+    if (chosen) {
+      const label = chosen.title || chosen.language.toUpperCase();
+      setStatusNotice(`Audio language: ${label} (click MPV if browser audio stays on default).`);
     }
   };
 
@@ -336,7 +374,8 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
                 const bucket = Math.floor(v.currentTime / 5);
                 if (v.duration > 0 && v.currentTime >= 2 && bucket !== lastSavedBucketRef.current) {
                   lastSavedBucketRef.current = bucket;
-                  const pct = Math.round((v.currentTime / v.duration) * 100);
+                  const rawPct = Math.round((v.currentTime / v.duration) * 100);
+                  const pct = v.currentTime >= v.duration - 2 ? 100 : Math.max(1, rawPct);
                   onProgressSave(movie.id, pct, Math.round(v.currentTime / 60));
                 }
               }}
@@ -509,6 +548,26 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
                   <ExternalLink size={13} strokeWidth={1.8} />
                   <span>MPV</span>
                 </button>
+              )}
+
+              {audioTracks.length > 0 && (
+                <select
+                  className="cv-select cv-select-xs"
+                  value={selectedAudioTrackId}
+                  onChange={(e) => handleAudioTrackChange(Number(e.target.value))}
+                  aria-label="Audio Language"
+                  title="Select Audio Language"
+                >
+                  {audioTracks.map((t) => {
+                    const langLabel =
+                      t.title || (t.language === "und" ? `Audio ${t.id}` : t.language.toUpperCase());
+                    return (
+                      <option key={t.id} value={t.id}>
+                        {langLabel} ({t.codec} {t.channels}ch)
+                      </option>
+                    );
+                  })}
+                </select>
               )}
 
               <button

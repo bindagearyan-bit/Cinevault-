@@ -23,15 +23,16 @@ export const WatchHistoryPage: React.FC<WatchHistoryPageProps> = ({
 }) => {
   const historyItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return movies.filter((m) => {
-      if (!m.lastWatchedAt) return false;
-      if (!q) return true;
-      return (
-        m.title.toLowerCase().includes(q) ||
-        m.director.toLowerCase().includes(q) ||
-        m.lastWatchedAt.toLowerCase().includes(q)
-      );
-    });
+    return movies
+      .filter((m) => {
+        if (!m.lastWatchedAt) return false;
+        if (!q) return true;
+        return (
+          m.title.toLowerCase().includes(q) ||
+          m.director.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? ""));
   }, [movies, searchQuery]);
 
   return (
@@ -74,8 +75,8 @@ export const WatchHistoryPage: React.FC<WatchHistoryPageProps> = ({
               <div className="cv-list-main" onClick={() => onSelectMovie(movie)}>
                 <h3 className="cv-list-title">{movie.title}</h3>
                 <p className="cv-list-meta">
-                  Watched {movie.lastWatchedAt} · {formatDuration(movie.runtimeMinutes)} ·{" "}
-                  {movie.videoSpec.resolution}
+                  {movie.watchedMinutes ? `${movie.watchedMinutes}m watched · ` : ""}
+                  {formatDuration(movie.runtimeMinutes)} · {movie.videoSpec.resolution}
                 </p>
               </div>
 

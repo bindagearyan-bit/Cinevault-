@@ -70,11 +70,22 @@ pub struct AudioEnhancementStatus {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AudioTrackInfo {
+    pub id: usize,
+    pub language: String,
+    pub title: Option<String>,
+    pub codec: String,
+    pub channels: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MediaProbeResult {
     pub duration_minutes: i64,
     pub resolution: String,
     pub codec: String,
     pub audio: String,
+    pub audio_tracks: Vec<AudioTrackInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -776,6 +787,7 @@ async fn probe_media_metadata(
         let mut resolution = "Local Video".to_string();
         let mut codec = "Unknown".to_string();
         let mut audio = "None".to_string();
+        let mut audio_tracks: Vec<AudioTrackInfo> = Vec::new();
 
         if let Some(streams) = json["streams"].as_array() {
             for s in streams {
@@ -799,13 +811,32 @@ async fn probe_media_metadata(
                             .unwrap_or("unknown")
                             .to_ascii_uppercase();
                     }
-                    Some("audio") if audio == "None" => {
+                    Some("audio") => {
                         let acodec = s["codec_name"]
                             .as_str()
                             .unwrap_or("audio")
                             .to_ascii_uppercase();
                         let ch = s["channels"].as_i64().unwrap_or(2);
-                        audio = format!("{acodec} {ch}ch");
+                        if audio == "None" {
+                            audio = format!("{acodec} {ch}ch");
+                        }
+                        let track_id = audio_tracks.len() + 1;
+                        let lang = s["tags"]["language"]
+                            .as_str()
+                            .or_else(|| s["tags"]["LANGUAGE"].as_str())
+                            .unwrap_or("und")
+                            .to_string();
+                        let title = s["tags"]["title"]
+                            .as_str()
+                            .or_else(|| s["tags"]["TITLE"].as_str())
+                            .map(|t| t.to_string());
+                        audio_tracks.push(AudioTrackInfo {
+                            id: track_id,
+                            language: lang,
+                            title,
+                            codec: acodec,
+                            channels: ch,
+                        });
                     }
                     _ => {}
                 }
@@ -817,6 +848,7 @@ async fn probe_media_metadata(
             resolution,
             codec,
             audio,
+            audio_tracks,
         })
     })
     .await
@@ -1137,6 +1169,7 @@ fn launch_external_mpv(
     app: AppHandle,
     video_path: String,
     subtitle_srt: Option<String>,
+    audio_track_id: Option<usize>,
 ) -> Result<(), String> {
     if !Path::new(&video_path).is_file() {
         return Err(format!("Video file not found: {video_path}"));
@@ -1144,6 +1177,12 @@ fn launch_external_mpv(
     let mpv_bin = resolve_mpv_bin();
     let mut cmd = Command::new(&mpv_bin);
     cmd.arg(&video_path);
+
+    if let Some(aid) = audio_track_id {
+        if aid > 0 {
+            cmd.arg(format!("--aid={aid}"));
+        }
+    }
 
     if let Some(srt_content) = subtitle_srt {
         if !srt_content.trim().is_empty() {

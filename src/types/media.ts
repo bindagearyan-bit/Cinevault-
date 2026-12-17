@@ -132,11 +132,20 @@ export interface AudioEnhancementStatus {
   sampleRateHint: string;
 }
 
+export interface AudioTrackInfo {
+  id: number;
+  language: string;
+  title?: string;
+  codec: string;
+  channels: number;
+}
+
 export interface MediaProbeResult {
   durationMinutes: number;
   resolution: string;
   codec: string;
   audio: string;
+  audioTracks?: AudioTrackInfo[];
 }
 
 export interface WhisperEnvStatus {

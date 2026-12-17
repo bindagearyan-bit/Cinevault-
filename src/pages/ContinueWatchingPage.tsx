@@ -24,18 +24,20 @@ export const ContinueWatchingPage: React.FC<ContinueWatchingPageProps> = ({
 }) => {
   const inProgress = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return movies.filter((m) => {
-      const hasProgress =
-        typeof m.progressPercent === "number" &&
-        m.progressPercent > 0 &&
-        m.progressPercent < 100;
-      if (!hasProgress) return false;
-      if (!q) return true;
-      return (
-        m.title.toLowerCase().includes(q) ||
-        m.genres.some((g) => g.toLowerCase().includes(q))
-      );
-    });
+    return movies
+      .filter((m) => {
+        const hasProgress =
+          typeof m.progressPercent === "number" &&
+          m.progressPercent > 0 &&
+          m.progressPercent < 100;
+        if (!hasProgress) return false;
+        if (!q) return true;
+        return (
+          m.title.toLowerCase().includes(q) ||
+          m.genres.some((g) => g.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? ""));
   }, [movies, searchQuery]);
 
   return (

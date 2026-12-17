@@ -1757,6 +1757,35 @@ button {
   max-width: 880px;
 }
 
+.cv-modal-backdrop:has(.cv-player-modal:not(.is-mini)) {
+  padding: 0;
+}
+
+.cv-player-modal:not(.is-mini) {
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+  border-radius: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #09090D;
+}
+
+.cv-player-modal:not(.is-mini) .cv-player-stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  aspect-ratio: auto;
+}
+
+.cv-player-video {
+  width: 100%;
+  height: 100%;
+}
+
 .cv-modal-close {
   position: absolute;
   top: 14px;

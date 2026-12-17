@@ -58,14 +58,20 @@ export const HomePage: React.FC<HomePageProps> = ({
 
   const continueWatching = useMemo(
     () =>
-      filteredMovies.filter(
-        (m) => typeof m.progressPercent === "number" && m.progressPercent > 0 && m.progressPercent < 100,
-      ),
+      filteredMovies
+        .filter(
+          (m) => typeof m.progressPercent === "number" && m.progressPercent > 0 && m.progressPercent < 100,
+        )
+        .sort((a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? "")),
     [filteredMovies],
   );
 
   const recentlyWatched = useMemo(
-    () => filteredMovies.filter((m) => Boolean(m.lastWatchedAt)).slice(0, 5),
+    () =>
+      filteredMovies
+        .filter((m) => Boolean(m.lastWatchedAt))
+        .sort((a, b) => (b.lastWatchedAt ?? "").localeCompare(a.lastWatchedAt ?? ""))
+        .slice(0, 5),
     [filteredMovies],
   );
 
@@ -308,7 +314,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               <MovieCard
                 key={movie.id}
                 movie={movie}
-                subtitleMeta={movie.lastWatchedAt}
+                subtitleMeta={formatDuration(movie.runtimeMinutes)}
                 onPlay={onPlay}
                 onSelect={onSelectMovie}
                 onToggleFavourite={onToggleFavourite}

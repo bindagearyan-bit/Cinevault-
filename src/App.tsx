@@ -252,10 +252,11 @@ export function App() {
     try {
       const onboarded = localStorage.getItem(ONBOARDING_STORAGE_KEY) === "true";
       if (!onboarded) {
+        localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
         setShowPermissionsModal(true);
       }
     } catch {
-      setShowPermissionsModal(true);
+      // Ignore storage errors
     }
   }, []);
 
@@ -474,7 +475,7 @@ export function App() {
       typeof movie.progressPercent === "number" && movie.progressPercent > 0
         ? movie.progressPercent
         : 0;
-    const timestamp = new Date().toLocaleString();
+    const timestamp = new Date().toISOString();
     void dbUpdateWatchProgress(movie.id, nextPct, movie.watchedMinutes ?? 0, timestamp);
     setMovies((prev) =>
       prev.map((m) =>
@@ -491,7 +492,7 @@ export function App() {
 
   const handleUpdateProgress = useCallback(
     (movieId: string, progressPercent: number, watchedMinutes = 0) => {
-      const timestamp = new Date().toLocaleString();
+      const timestamp = new Date().toISOString();
       void dbUpdateWatchProgress(movieId, progressPercent, watchedMinutes, timestamp);
       setMovies((prev) =>
         prev.map((m) =>

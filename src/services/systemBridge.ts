@@ -253,6 +253,7 @@ export async function generateSubtitlesWhisper(
 export async function launchExternalMpv(
   videoPath: string,
   subtitleSrt?: string | null,
+  audioTrackId?: number | null,
 ): Promise<void> {
   if (!isTauriRuntime()) {
     throw new Error("MPV launch requires desktop Tauri runtime.");
@@ -260,6 +261,7 @@ export async function launchExternalMpv(
   await invoke<void>("launch_external_mpv", {
     videoPath,
     subtitleSrt: subtitleSrt ?? null,
+    audioTrackId: audioTrackId ?? null,
   });
 }
 
