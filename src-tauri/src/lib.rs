@@ -1194,7 +1194,7 @@ async fn prepare_audio_track_video(
     use std::hash::{Hash, Hasher};
     video_path.hash(&mut hasher);
     audio_track_id.hash(&mut hasher);
-    let out_path = cache_dir.join(format!("track_{:x}_{}.mp4", hasher.finish(), audio_track_id));
+    let out_path = cache_dir.join(format!("audio_{:x}_{}.m4a", hasher.finish(), audio_track_id));
 
     if out_path.is_file() && std::fs::metadata(&out_path).map(|m| m.len() > 0).unwrap_or(false) {
         return Ok(out_path.to_string_lossy().to_string());
@@ -1205,23 +1205,52 @@ async fn prepare_audio_track_video(
     let out_str = out_path.to_string_lossy().to_string();
 
     tauri::async_runtime::spawn_blocking(move || {
+        // Fast path: stream-copy AAC directly without re-encoding (sub-second even for 2h+ movies)
+        let mut copy_cmd = Command::new(&bin);
+        copy_cmd.args([
+            "-y",
+            "-i",
+            &video_path,
+            "-vn",
+            "-sn",
+            "-dn",
+            "-map",
+            &audio_map,
+            "-c:a",
+            "copy",
+            &out_str,
+        ]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            copy_cmd.creation_flags(0x0800_0000);
+        }
+        if let Ok(copy_out) = copy_cmd.output() {
+            if copy_out.status.success()
+                && Path::new(&out_str).is_file()
+                && std::fs::metadata(&out_str).map(|m| m.len() > 0).unwrap_or(false)
+            {
+                return Ok(out_str);
+            }
+        }
+
+        // Fallback for AC3/EAC3/DTS: transcode audio-only (no video copy)
         let mut cmd = Command::new(&bin);
         cmd.args([
             "-y",
             "-i",
             &video_path,
-            "-map",
-            "0:v:0",
+            "-vn",
+            "-sn",
+            "-dn",
             "-map",
             &audio_map,
-            "-c:v",
-            "copy",
             "-c:a",
             "aac",
             "-ac",
             "2",
-            "-movflags",
-            "+faststart",
+            "-b:a",
+            "192k",
             &out_str,
         ]);
         #[cfg(target_os = "windows")]

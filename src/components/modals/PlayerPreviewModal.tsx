@@ -57,6 +57,7 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   onOpenSubtitles,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
   const lastSavedBucketRef = useRef<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -73,15 +74,17 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
     movie?.videoSpec.audioTracks ?? [],
   );
   const [selectedAudioTrackId, setSelectedAudioTrackId] = useState<number>(1);
-  const [overrideVideoPath, setOverrideVideoPath] = useState<string | null>(null);
+  const [preparedAudioMap, setPreparedAudioMap] = useState<Record<number, string>>({});
   const [switchingAudio, setSwitchingAudio] = useState(false);
-  const resumeSeekAfterSwitchRef = useRef<number | null>(null);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(
     (movie?.subtitles.length ?? 0) > 0,
   );
 
-  const activeVideoPath = overrideVideoPath ?? movie?.videoSpec.filePath ?? "";
-  const mediaSrc = movie ? toAssetUrl(activeVideoPath) : undefined;
+  const mediaSrc = movie ? toAssetUrl(movie.videoSpec.filePath) : undefined;
+  const activeAudioSrc =
+    selectedAudioTrackId > 1 && preparedAudioMap[selectedAudioTrackId]
+      ? toAssetUrl(preparedAudioMap[selectedAudioTrackId])
+      : undefined;
   const hasLocalVideoFile = Boolean(
     movie && movie.videoSpec.filePath && !movie.videoSpec.filePath.startsWith("D:\\CinemaVault\\"),
   );
@@ -95,21 +98,44 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
     setCurrentTimeSec(0);
     setDurationSec((movie?.runtimeMinutes ?? 0) * 60);
     lastSavedBucketRef.current = -1;
-    setOverrideVideoPath(null);
-    resumeSeekAfterSwitchRef.current = null;
+    setPreparedAudioMap({});
     const preloaded = movie?.videoSpec.audioTracks ?? [];
     setAudioTracks(preloaded);
     setSelectedAudioTrackId(preloaded[0]?.id ?? 1);
-    if (movie && hasLocalVideoFile && preloaded.length === 0) {
-      void probeMediaMetadata("", movie.videoSpec.filePath)
-        .then((res) => {
-          if (res?.audioTracks && res.audioTracks.length > 0) {
-            setAudioTracks(res.audioTracks);
-            setSelectedAudioTrackId(res.audioTracks[0].id);
-          }
-        })
-        .catch(() => {});
+
+    let cancelled = false;
+    const prewarm = (tracks: AudioTrackInfo[]) => {
+      if (!movie || !hasLocalVideoFile) return;
+      for (const t of tracks) {
+        if (t.id <= 1) continue;
+        void prepareAudioTrackVideo("", movie.videoSpec.filePath, t.id)
+          .then((path) => {
+            if (!cancelled) {
+              setPreparedAudioMap((prev) => ({ ...prev, [t.id]: path }));
+            }
+          })
+          .catch(() => {});
+      }
+    };
+
+    if (movie && hasLocalVideoFile) {
+      if (preloaded.length > 0) {
+        prewarm(preloaded);
+      } else {
+        void probeMediaMetadata("", movie.videoSpec.filePath)
+          .then((res) => {
+            if (!cancelled && res?.audioTracks && res.audioTracks.length > 0) {
+              setAudioTracks(res.audioTracks);
+              setSelectedAudioTrackId(res.audioTracks[0].id);
+              prewarm(res.audioTracks);
+            }
+          })
+          .catch(() => {});
+      }
     }
+    return () => {
+      cancelled = true;
+    };
   }, [movie?.id, hasLocalVideoFile, movie?.runtimeMinutes, movie?.subtitles.length]);
 
   // Mini player always-on-top window control
@@ -289,37 +315,29 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
     const chosen = audioTracks.find((t) => t.id === trackId);
     const label = chosen ? (chosen.title || chosen.language.toUpperCase()) : `Track ${trackId}`;
 
-    const v = videoRef.current as (HTMLVideoElement & {
-      audioTracks?: { length: number; [i: number]: { enabled: boolean } };
-    }) | null;
-    if (v?.audioTracks && v.audioTracks.length > 1) {
-      const idx = trackId - 1;
-      for (let i = 0; i < v.audioTracks.length; i += 1) {
-        v.audioTracks[i].enabled = i === idx;
+    if (trackId <= 1) {
+      if (audioRef.current) {
+        audioRef.current.pause();
       }
-      setStatusNotice(`Audio language switched to ${label}.`);
+      setStatusNotice(`Audio language: ${label}`);
       return;
     }
 
-    const resumeAt = videoRef.current?.currentTime ?? currentTimeSec;
-    if (trackId <= 1) {
-      resumeSeekAfterSwitchRef.current = resumeAt;
-      setOverrideVideoPath(null);
-      setStatusNotice(`Audio language switched to ${label}.`);
+    if (preparedAudioMap[trackId]) {
+      setStatusNotice(`Audio language: ${label}`);
       return;
     }
 
     setSwitchingAudio(true);
-    setStatusNotice(`Switching audio to ${label}...`);
+    setStatusNotice(`Preparing ${label} audio...`);
     try {
       const preparedPath = await prepareAudioTrackVideo(
         "",
         movie.videoSpec.filePath,
         trackId,
       );
-      resumeSeekAfterSwitchRef.current = resumeAt;
-      setOverrideVideoPath(preparedPath);
-      setStatusNotice(`Audio language switched to ${label}.`);
+      setPreparedAudioMap((prev) => ({ ...prev, [trackId]: preparedPath }));
+      setStatusNotice(`Audio language: ${label}`);
     } catch (err) {
       setMediaError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -387,43 +405,87 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
 
         <div className="cv-player-stage">
           {hasLocalVideoFile && mediaSrc ? (
-            <video
-              ref={videoRef}
-              src={mediaSrc}
-              className="cv-player-video"
-              style={{ objectFit: fitMode }}
-              autoPlay
-              muted={isMuted}
-              onLoadedMetadata={(e) => {
-                const v = e.currentTarget;
-                setDurationSec(v.duration || 0);
-                v.volume = volume / 100;
-                v.playbackRate = playbackRate;
-                if (resumeSeekAfterSwitchRef.current !== null) {
-                  v.currentTime = resumeSeekAfterSwitchRef.current;
-                  resumeSeekAfterSwitchRef.current = null;
-                } else if (movie.progressPercent && movie.progressPercent > 0 && movie.progressPercent < 98) {
-                  v.currentTime = (movie.progressPercent / 100) * (v.duration || 0);
-                }
-              }}
-              onTimeUpdate={(e) => {
-                const v = e.currentTarget;
-                setCurrentTimeSec(v.currentTime);
-                const bucket = Math.floor(v.currentTime / 5);
-                if (v.duration > 0 && v.currentTime >= 2 && bucket !== lastSavedBucketRef.current) {
-                  lastSavedBucketRef.current = bucket;
-                  const rawPct = Math.round((v.currentTime / v.duration) * 100);
-                  const pct = v.currentTime >= v.duration - 2 ? 100 : Math.max(1, rawPct);
-                  onProgressSave(movie.id, pct, Math.round(v.currentTime / 60));
-                }
-              }}
-              onError={() => {
-                setIsPlaying(false);
-                setMediaError(
-                  `WebView2 could not decode ${movie.videoSpec.container} (${movie.videoSpec.codec}). Launch in MPV or install codec support.`,
-                );
-              }}
-            />
+            <>
+              <video
+                ref={videoRef}
+                src={mediaSrc}
+                className="cv-player-video"
+                style={{ objectFit: fitMode }}
+                autoPlay
+                muted={isMuted || Boolean(activeAudioSrc)}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  setDurationSec(v.duration || 0);
+                  v.volume = volume / 100;
+                  v.playbackRate = playbackRate;
+                  if (movie.progressPercent && movie.progressPercent > 0 && movie.progressPercent < 98) {
+                    v.currentTime = (movie.progressPercent / 100) * (v.duration || 0);
+                  }
+                }}
+                onPlay={() => {
+                  setIsPlaying(true);
+                  const a = audioRef.current;
+                  const v = videoRef.current;
+                  if (a && v && activeAudioSrc) {
+                    a.currentTime = v.currentTime;
+                    a.playbackRate = v.playbackRate;
+                    a.volume = volume / 100;
+                    void a.play().catch(() => {});
+                  }
+                }}
+                onPause={() => {
+                  setIsPlaying(false);
+                  audioRef.current?.pause();
+                }}
+                onSeeked={() => {
+                  const a = audioRef.current;
+                  const v = videoRef.current;
+                  if (a && v && activeAudioSrc) {
+                    a.currentTime = v.currentTime;
+                  }
+                }}
+                onTimeUpdate={(e) => {
+                  const v = e.currentTarget;
+                  setCurrentTimeSec(v.currentTime);
+                  const a = audioRef.current;
+                  if (a && activeAudioSrc && Math.abs(a.currentTime - v.currentTime) > 0.25) {
+                    a.currentTime = v.currentTime;
+                  }
+                  const bucket = Math.floor(v.currentTime / 5);
+                  if (v.duration > 0 && v.currentTime >= 2 && bucket !== lastSavedBucketRef.current) {
+                    lastSavedBucketRef.current = bucket;
+                    const rawPct = Math.round((v.currentTime / v.duration) * 100);
+                    const pct = v.currentTime >= v.duration - 2 ? 100 : Math.max(1, rawPct);
+                    onProgressSave(movie.id, pct, Math.round(v.currentTime / 60));
+                  }
+                }}
+                onError={() => {
+                  setIsPlaying(false);
+                  setMediaError(
+                    `WebView2 could not decode ${movie.videoSpec.container} (${movie.videoSpec.codec}). Launch in MPV or install codec support.`,
+                  );
+                }}
+              />
+              {activeAudioSrc && (
+                <audio
+                  ref={audioRef}
+                  src={activeAudioSrc}
+                  muted={isMuted}
+                  onLoadedMetadata={(e) => {
+                    const a = e.currentTarget;
+                    const v = videoRef.current;
+                    a.volume = volume / 100;
+                    if (v) {
+                      a.currentTime = v.currentTime;
+                      a.playbackRate = v.playbackRate;
+                      if (!v.paused) {
+                        void a.play().catch(() => {});
+                      }
+                    }
+                  }}
+                />
+              )}
+            </>
           ) : (
             <>
               <ArtworkImage
@@ -527,7 +589,11 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
                     setVolume(v);
                     if (videoRef.current) {
                       videoRef.current.volume = v / 100;
-                      videoRef.current.muted = false;
+                      videoRef.current.muted = Boolean(activeAudioSrc);
+                    }
+                    if (audioRef.current) {
+                      audioRef.current.volume = v / 100;
+                      audioRef.current.muted = false;
                     }
                     if (isMuted) setIsMuted(false);
                   }}
@@ -543,6 +609,7 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
                   const rate = Number(e.target.value);
                   setPlaybackRate(rate);
                   if (videoRef.current) videoRef.current.playbackRate = rate;
+                  if (audioRef.current) audioRef.current.playbackRate = rate;
                 }}
                 aria-label="Playback speed"
               >
