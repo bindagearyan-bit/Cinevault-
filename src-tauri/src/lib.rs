@@ -313,12 +313,14 @@ pub fn validate_directory_path(path: &Path) -> Result<PathBuf, String> {
     #[cfg(target_os = "windows")]
     {
         let raw_canonical = canonical.to_string_lossy();
-        if raw_canonical.starts_with(r"\\?\UNC\") || path.to_string_lossy().starts_with(r"\\") {
+        let raw_input = path.to_string_lossy();
+        if raw_canonical.starts_with(r"\\?\UNC\")
+            || (raw_input.starts_with(r"\\") && !raw_input.starts_with(r"\\?\"))
+        {
             return Err("Network UNC paths are blocked for automatic folder scanning.".to_string());
         }
-        let normalized = raw_canonical
-            .trim_start_matches(r"\\?\")
-            .to_ascii_lowercase();
+        let clean_path = raw_canonical.trim_start_matches(r"\\?\").to_string();
+        let normalized = clean_path.to_ascii_lowercase();
         let blocked_prefixes = [
             r"c:\windows",
             r"c:\program files",
@@ -336,8 +338,10 @@ pub fn validate_directory_path(path: &Path) -> Result<PathBuf, String> {
                 ));
             }
         }
+        return Ok(PathBuf::from(clean_path));
     }
 
+    #[cfg(not(target_os = "windows"))]
     Ok(canonical)
 }
 
@@ -1537,6 +1541,10 @@ mod tests {
         assert!(validate_directory_path(Path::new(r"C:\Windows")).is_err());
         assert!(validate_directory_path(Path::new(r"C:\")).is_err());
         assert!(validate_directory_path(Path::new(r"C:\nonexistent_cinevault_dir_999")).is_err());
+        let tmp = std::env::temp_dir();
+        let extended = PathBuf::from(format!(r"\\?\{}", tmp.display()));
+        let validated = validate_directory_path(&extended).expect("extended-length local path should be allowed");
+        assert!(!validated.to_string_lossy().starts_with(r"\\?\"));
     }
 
     #[test]
