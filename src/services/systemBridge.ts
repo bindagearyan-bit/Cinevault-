@@ -265,6 +265,21 @@ export async function launchExternalMpv(
   });
 }
 
+export async function prepareAudioTrackVideo(
+  ffmpegPath: string,
+  videoPath: string,
+  audioTrackId: number,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    throw new Error("Audio track switching requires desktop Tauri runtime.");
+  }
+  return invoke<string>("prepare_audio_track_video", {
+    ffmpegPath,
+    videoPath,
+    audioTrackId,
+  });
+}
+
 export async function cancelSubtitleGeneration(): Promise<void> {
   if (!isTauriRuntime()) return;
   await invoke<void>("cancel_subtitle_generation");

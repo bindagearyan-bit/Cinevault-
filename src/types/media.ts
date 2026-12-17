@@ -38,6 +38,7 @@ export interface VideoSpec {
   resolution: string;
   codec: string;
   audio: string;
+  audioTracks?: AudioTrackInfo[];
   container: string;
   fileSize: string;
   filePath: string;

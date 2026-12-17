@@ -154,7 +154,7 @@ export function App() {
         setMovies((prev) =>
           prev.map((m) => {
             if (m.id !== item.id) return m;
-            return {
+            const updated: MovieItem = {
               ...m,
               posterUrl: thumbPath ?? m.posterUrl,
               ffmpegThumbnailPending: thumbPath ? false : m.ffmpegThumbnailPending,
@@ -165,9 +165,12 @@ export function App() {
                     resolution: probe.resolution,
                     codec: probe.codec,
                     audio: probe.audio,
+                    audioTracks: probe.audioTracks ?? m.videoSpec.audioTracks,
                   }
                 : m.videoSpec,
             };
+            void dbUpsertMovie(updated);
+            return updated;
           }),
         );
       } catch {

@@ -24,6 +24,7 @@ import {
   formatCuesToSrt,
   isTauriRuntime,
   launchExternalMpv,
+  prepareAudioTrackVideo,
   probeMediaMetadata,
   saveScreenshotPng,
   toAssetUrl,
@@ -68,13 +69,19 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [selectedTrackIdx, setSelectedTrackIdx] = useState(0);
-  const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>([]);
+  const [audioTracks, setAudioTracks] = useState<AudioTrackInfo[]>(
+    movie?.videoSpec.audioTracks ?? [],
+  );
   const [selectedAudioTrackId, setSelectedAudioTrackId] = useState<number>(1);
+  const [overrideVideoPath, setOverrideVideoPath] = useState<string | null>(null);
+  const [switchingAudio, setSwitchingAudio] = useState(false);
+  const resumeSeekAfterSwitchRef = useRef<number | null>(null);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(
     (movie?.subtitles.length ?? 0) > 0,
   );
 
-  const mediaSrc = movie ? toAssetUrl(movie.videoSpec.filePath) : undefined;
+  const activeVideoPath = overrideVideoPath ?? movie?.videoSpec.filePath ?? "";
+  const mediaSrc = movie ? toAssetUrl(activeVideoPath) : undefined;
   const hasLocalVideoFile = Boolean(
     movie && movie.videoSpec.filePath && !movie.videoSpec.filePath.startsWith("D:\\CinemaVault\\"),
   );
@@ -82,15 +89,18 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
   useEffect(() => {
     setMediaError(null);
     setStatusNotice(null);
-    setIsPlaying(Boolean(hasLocalVideoFile && mediaSrc));
+    setIsPlaying(Boolean(hasLocalVideoFile && movie?.videoSpec.filePath));
     setSubtitlesEnabled((movie?.subtitles.length ?? 0) > 0);
     setSelectedTrackIdx(0);
     setCurrentTimeSec(0);
     setDurationSec((movie?.runtimeMinutes ?? 0) * 60);
     lastSavedBucketRef.current = -1;
-    setAudioTracks([]);
-    setSelectedAudioTrackId(1);
-    if (movie && hasLocalVideoFile) {
+    setOverrideVideoPath(null);
+    resumeSeekAfterSwitchRef.current = null;
+    const preloaded = movie?.videoSpec.audioTracks ?? [];
+    setAudioTracks(preloaded);
+    setSelectedAudioTrackId(preloaded[0]?.id ?? 1);
+    if (movie && hasLocalVideoFile && preloaded.length === 0) {
       void probeMediaMetadata("", movie.videoSpec.filePath)
         .then((res) => {
           if (res?.audioTracks && res.audioTracks.length > 0) {
@@ -100,7 +110,7 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
         })
         .catch(() => {});
     }
-  }, [movie?.id, hasLocalVideoFile, mediaSrc, movie?.runtimeMinutes, movie?.subtitles.length]);
+  }, [movie?.id, hasLocalVideoFile, movie?.runtimeMinutes, movie?.subtitles.length]);
 
   // Mini player always-on-top window control
   useEffect(() => {
@@ -274,21 +284,46 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
     }
   };
 
-  const handleAudioTrackChange = (trackId: number) => {
+  const handleAudioTrackChange = async (trackId: number) => {
     setSelectedAudioTrackId(trackId);
+    const chosen = audioTracks.find((t) => t.id === trackId);
+    const label = chosen ? (chosen.title || chosen.language.toUpperCase()) : `Track ${trackId}`;
+
     const v = videoRef.current as (HTMLVideoElement & {
-      audioTracks?: { length: number; [i: number]: { enabled: boolean; language?: string; label?: string } };
+      audioTracks?: { length: number; [i: number]: { enabled: boolean } };
     }) | null;
-    if (v?.audioTracks && v.audioTracks.length > 0) {
+    if (v?.audioTracks && v.audioTracks.length > 1) {
       const idx = trackId - 1;
       for (let i = 0; i < v.audioTracks.length; i += 1) {
         v.audioTracks[i].enabled = i === idx;
       }
+      setStatusNotice(`Audio language switched to ${label}.`);
+      return;
     }
-    const chosen = audioTracks.find((t) => t.id === trackId);
-    if (chosen) {
-      const label = chosen.title || chosen.language.toUpperCase();
-      setStatusNotice(`Audio language: ${label} (click MPV if browser audio stays on default).`);
+
+    const resumeAt = videoRef.current?.currentTime ?? currentTimeSec;
+    if (trackId <= 1) {
+      resumeSeekAfterSwitchRef.current = resumeAt;
+      setOverrideVideoPath(null);
+      setStatusNotice(`Audio language switched to ${label}.`);
+      return;
+    }
+
+    setSwitchingAudio(true);
+    setStatusNotice(`Switching audio to ${label}...`);
+    try {
+      const preparedPath = await prepareAudioTrackVideo(
+        "",
+        movie.videoSpec.filePath,
+        trackId,
+      );
+      resumeSeekAfterSwitchRef.current = resumeAt;
+      setOverrideVideoPath(preparedPath);
+      setStatusNotice(`Audio language switched to ${label}.`);
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSwitchingAudio(false);
     }
   };
 
@@ -364,7 +399,10 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
                 setDurationSec(v.duration || 0);
                 v.volume = volume / 100;
                 v.playbackRate = playbackRate;
-                if (movie.progressPercent && movie.progressPercent > 0 && movie.progressPercent < 98) {
+                if (resumeSeekAfterSwitchRef.current !== null) {
+                  v.currentTime = resumeSeekAfterSwitchRef.current;
+                  resumeSeekAfterSwitchRef.current = null;
+                } else if (movie.progressPercent && movie.progressPercent > 0 && movie.progressPercent < 98) {
                   v.currentTime = (movie.progressPercent / 100) * (v.duration || 0);
                 }
               }}
@@ -554,7 +592,8 @@ export const PlayerPreviewModal: React.FC<PlayerPreviewModalProps> = ({
                 <select
                   className="cv-select cv-select-xs"
                   value={selectedAudioTrackId}
-                  onChange={(e) => handleAudioTrackChange(Number(e.target.value))}
+                  disabled={switchingAudio}
+                  onChange={(e) => void handleAudioTrackChange(Number(e.target.value))}
                   aria-label="Audio Language"
                   title="Select Audio Language"
                 >

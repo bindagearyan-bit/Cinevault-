@@ -1169,6 +1169,80 @@ async fn install_runtime_component(component: String) -> Result<String, String> 
 }
 
 #[tauri::command]
+async fn prepare_audio_track_video(
+    app: AppHandle,
+    ffmpeg_path: Option<String>,
+    video_path: String,
+    audio_track_id: usize,
+) -> Result<String, String> {
+    if !Path::new(&video_path).is_file() {
+        return Err(format!("Video file not found: {video_path}"));
+    }
+    if audio_track_id <= 1 {
+        return Ok(video_path);
+    }
+
+    let cache_dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| format!("Failed resolving cache dir: {e}"))?
+        .join("audio-tracks");
+    std::fs::create_dir_all(&cache_dir)
+        .map_err(|e| format!("Failed creating audio track cache dir: {e}"))?;
+
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    use std::hash::{Hash, Hasher};
+    video_path.hash(&mut hasher);
+    audio_track_id.hash(&mut hasher);
+    let out_path = cache_dir.join(format!("track_{:x}_{}.mp4", hasher.finish(), audio_track_id));
+
+    if out_path.is_file() && std::fs::metadata(&out_path).map(|m| m.len() > 0).unwrap_or(false) {
+        return Ok(out_path.to_string_lossy().to_string());
+    }
+
+    let bin = resolve_ffmpeg_bin(ffmpeg_path);
+    let audio_map = format!("0:a:{}", audio_track_id - 1);
+    let out_str = out_path.to_string_lossy().to_string();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = Command::new(&bin);
+        cmd.args([
+            "-y",
+            "-i",
+            &video_path,
+            "-map",
+            "0:v:0",
+            "-map",
+            &audio_map,
+            "-c:v",
+            "copy",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            "-movflags",
+            "+faststart",
+            &out_str,
+        ]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let output = cmd
+            .output()
+            .map_err(|e| format!("Failed executing ffmpeg ({bin}): {e}"))?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("FFmpeg audio switch failed: {err}"));
+        }
+        Ok(out_str)
+    })
+    .await
+    .map_err(|e| format!("Audio switch task failed: {e}"))?
+}
+
+#[tauri::command]
 fn launch_external_mpv(
     app: AppHandle,
     video_path: String,
@@ -1521,6 +1595,7 @@ pub fn run() {
             cancel_subtitle_generation,
             save_screenshot_png,
             install_runtime_component,
+            prepare_audio_track_video,
             launch_external_mpv,
             detect_audio_enhancement,
             check_default_video_app,
