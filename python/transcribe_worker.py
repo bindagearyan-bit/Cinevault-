@@ -6,6 +6,7 @@ then transcribes spoken dialogue offline using CUDA (if available) or CPU.
 """
 
 import argparse
+import gc
 import json
 import os
 import subprocess
@@ -229,6 +230,8 @@ def main() -> int:
             flush=True,
         )
         return 3
+    finally:
+        gc.collect()
 
 
 if __name__ == "__main__":

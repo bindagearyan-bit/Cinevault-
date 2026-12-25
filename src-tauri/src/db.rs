@@ -348,6 +348,59 @@ impl Database {
         Ok(DbSnapshot { movies, playlists })
     }
 
+    pub fn backup_to(&self, dest: &Path) -> Result<(), String> {
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed creating backup directory: {e}"))?;
+        }
+        if dest.exists() {
+            let _ = std::fs::remove_file(dest);
+        }
+        let conn = self.conn.lock().map_err(|_| "Database lock poisoned".to_string())?;
+        let dest_str = dest.to_string_lossy().replace('\'', "''");
+        conn.execute(&format!("VACUUM INTO '{dest_str}'"), [])
+            .map_err(|e| format!("SQLite backup failed: {e}"))?;
+        Ok(())
+    }
+
+    pub fn restore_from(&self, src: &Path) -> Result<(), String> {
+        if !src.is_file() {
+            return Err(format!("Backup file not found: {}", src.display()));
+        }
+        let probe = Connection::open(src)
+            .map_err(|e| format!("Invalid SQLite backup file: {e}"))?;
+        let has_movies: i64 = probe
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='movies'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        if has_movies == 0 {
+            return Err("Backup file is missing required CineVault schema.".to_string());
+        }
+        drop(probe);
+
+        let mut conn = self.conn.lock().map_err(|_| "Database lock poisoned".to_string())?;
+        let src_str = src.to_string_lossy().replace('\'', "''");
+        conn.execute_batch(&format!(
+            "ATTACH DATABASE '{src_str}' AS restore_db;
+             BEGIN IMMEDIATE;
+             DELETE FROM subtitle_tracks;
+             DELETE FROM playlist_items;
+             DELETE FROM playlists;
+             DELETE FROM movies;
+             INSERT INTO movies SELECT * FROM restore_db.movies;
+             INSERT INTO subtitle_tracks SELECT * FROM restore_db.subtitle_tracks;
+             INSERT INTO playlists SELECT * FROM restore_db.playlists;
+             INSERT INTO playlist_items SELECT * FROM restore_db.playlist_items;
+             COMMIT;
+             DETACH DATABASE restore_db;"
+        ))
+        .map_err(|e| format!("SQLite restore failed: {e}"))?;
+        Ok(())
+    }
+
     pub fn upsert_movies_batch(&self, movies: &[DbMovieRecord]) -> Result<(), String> {
         let mut conn = self.conn.lock().map_err(|_| "Database lock poisoned".to_string())?;
         let tx = conn

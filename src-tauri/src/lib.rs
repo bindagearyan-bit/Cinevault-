@@ -114,6 +114,7 @@ struct AppRuntimeState {
     watcher: Mutex<Option<WatcherHandle>>,
     launch_video_path: Mutex<Option<String>>,
     whisper_cancel: Arc<AtomicBool>,
+    mpv_child: Mutex<Option<std::process::Child>>,
 }
 
 #[cfg(target_os = "windows")]
@@ -453,6 +454,30 @@ fn db_delete_playlist(db: State<'_, Database>, playlist_id: String) -> Result<()
 #[tauri::command]
 fn db_save_subtitle_track(db: State<'_, Database>, track: DbSubtitleTrack) -> Result<(), String> {
     db.save_subtitle_track(&track)
+}
+
+#[tauri::command]
+fn db_backup_database(
+    app: AppHandle,
+    db: State<'_, Database>,
+    dest_path: Option<String>,
+) -> Result<String, String> {
+    let target = match dest_path {
+        Some(p) if !p.trim().is_empty() => PathBuf::from(p),
+        _ => app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("Failed resolving app data dir: {e}"))?
+            .join("backups")
+            .join("cinevault_backup.db"),
+    };
+    db.backup_to(&target)?;
+    Ok(target.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn db_restore_database(db: State<'_, Database>, src_path: String) -> Result<(), String> {
+    db.restore_from(Path::new(&src_path))
 }
 
 #[tauri::command]
@@ -1274,6 +1299,7 @@ async fn prepare_audio_track_video(
 #[tauri::command]
 fn launch_external_mpv(
     app: AppHandle,
+    state: State<'_, AppRuntimeState>,
     video_path: String,
     subtitle_srt: Option<String>,
     audio_track_id: Option<usize>,
@@ -1301,6 +1327,19 @@ fn launch_external_mpv(
                 }
             }
         }
+    }
+
+    if let Ok(mut guard) = state.mpv_child.lock() {
+        if let Some(mut prev) = guard.take() {
+            let _ = prev.kill();
+            let _ = prev.wait();
+        }
+        let child = cmd.spawn().map_err(|_| {
+            "MPV binary was not found. Install mpv (winget install shinchiro.mpv) for external MKV/HEVC playback."
+                .to_string()
+        })?;
+        *guard = Some(child);
+        return Ok(());
     }
 
     cmd.spawn().map_err(|_| {
@@ -1601,6 +1640,7 @@ pub fn run() {
             watcher: Mutex::new(None),
             launch_video_path: Mutex::new(launch_arg),
             whisper_cancel: Arc::new(AtomicBool::new(false)),
+            mpv_child: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             db_load_snapshot,
@@ -1612,6 +1652,8 @@ pub fn run() {
             db_upsert_playlist,
             db_delete_playlist,
             db_save_subtitle_track,
+            db_backup_database,
+            db_restore_database,
             get_videos_folder_status,
             scan_videos_folder,
             start_videos_watcher,
