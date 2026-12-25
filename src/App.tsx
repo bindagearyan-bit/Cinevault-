@@ -213,14 +213,24 @@ export function App() {
 
       if (launchVideo) {
         const launchItem = videoPayloadToMovieItem(launchVideo);
-        void dbUpsertMovie(launchItem);
+        const ts = new Date().toISOString();
+        const withHistory = { ...launchItem, lastWatchedAt: ts };
+        void dbUpsertMovie(withHistory).then(() =>
+          dbUpdateWatchProgress(withHistory.id, withHistory.progressPercent ?? 0, withHistory.watchedMinutes ?? 0, ts),
+        );
         setMovies((prev) => {
           const exists = prev.some(
             (m) =>
               m.videoSpec.filePath.toLowerCase() ===
               launchItem.videoSpec.filePath.toLowerCase(),
           );
-          return exists ? prev : [launchItem, ...prev];
+          return exists
+            ? prev.map((m) =>
+                m.videoSpec.filePath.toLowerCase() === launchItem.videoSpec.filePath.toLowerCase()
+                  ? { ...m, lastWatchedAt: ts }
+                  : m,
+              )
+            : [withHistory, ...prev];
         });
         setShowSplash(false);
         setPlayerMovieId(launchItem.id);
@@ -228,14 +238,24 @@ export function App() {
 
       unlistenExternal = await subscribeToOpenExternalVideo((payload) => {
         const item = videoPayloadToMovieItem(payload);
-        void dbUpsertMovie(item);
+        const ts = new Date().toISOString();
+        const withHistory = { ...item, lastWatchedAt: ts };
+        void dbUpsertMovie(withHistory).then(() =>
+          dbUpdateWatchProgress(withHistory.id, withHistory.progressPercent ?? 0, withHistory.watchedMinutes ?? 0, ts),
+        );
         setMovies((prev) => {
           const exists = prev.some(
             (m) =>
               m.videoSpec.filePath.toLowerCase() ===
               item.videoSpec.filePath.toLowerCase(),
           );
-          return exists ? prev : [item, ...prev];
+          return exists
+            ? prev.map((m) =>
+                m.videoSpec.filePath.toLowerCase() === item.videoSpec.filePath.toLowerCase()
+                  ? { ...m, lastWatchedAt: ts }
+                  : m,
+              )
+            : [withHistory, ...prev];
         });
         setDetailMovieId(null);
         setPlayerMovieId(item.id);
